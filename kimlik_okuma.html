@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kimlik / Pasaport Okuma</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #0f1117; color: #e0ddd5; min-height: 100vh; }
+
+  .header {
+    background: #1a1d24;
+    padding: 16px 24px;
+    border-bottom: 1px solid #2a2d35;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .header h1 { font-size: 18px; font-weight: 600; color: #c9a84c; }
+  .header span { font-size: 13px; color: #888; }
+
+  .container { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+
+  /* MOD SEÇİCİ */
+  .mode-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 24px;
+    background: #1a1d24;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid #2a2d35;
+  }
+  .mode-tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    color: #888;
+    transition: all 0.2s;
+  }
+  .mode-tab.active {
+    background: #c9a84c;
+    color: #0f1117;
+  }
+
+  /* KAMERA ALANI */
+  .camera-section {
+    background: #1a1d24;
+    border: 1px solid #2a2d35;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+
+  #video-container {
+    position: relative;
+    width: 100%;
+    background: #000;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  #camera-video {
+    width: 100%;
+    max-height: 340px;
+    object-fit: cover;
+    display: block;
+  }
+  #camera-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 80%;
+    height: 55%;
+    border: 2px solid #c9a84c;
+    border-radius: 8px;
+    pointer-events: none;
+  }
+  #camera-overlay::before, #camera-overlay::after {
+    content: '';
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border-color: #c9a84c;
+    border-style: solid;
+  }
+  #camera-overlay::before { top: -2px; left: -2px; border-width: 3px 0 0 3px; }
+  #camera-overlay::after { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; }
+
+  .camera-hint {
+    text-align: center;
+    font-size: 12px;
+    color: #888;
+    margin-bottom: 12px;
+  }
+
+  /* DOSYA YÜKLEME */
+  .upload-area {
+    border: 2px dashed #2a2d35;
+    border-radius: 10px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .upload-area:hover { border-color: #c9a84c; background: #c9a84c10; }
+  .upload-area .icon { font-size: 48px; margin-bottom: 12px; }
+  .upload-area p { color: #888; font-size: 14px; }
+  .upload-area strong { color: #c9a84c; }
+
+  #preview-img {
+    width: 100%;
+    max-height: 300px;
+    object-fit: contain;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    display: none;
+  }
+
+  /* BUTONLAR */
+  .btn {
+    padding: 11px 20px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-gold { background: #c9a84c; color: #0f1117; }
+  .btn-gold:hover { background: #d4b55a; }
+  .btn-secondary { background: #2a2d35; color: #e0ddd5; }
+  .btn-secondary:hover { background: #333640; }
+  .btn-danger { background: #ef4444; color: #fff; }
+  .btn-green { background: #22c55e; color: #fff; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+
+  /* İLERLEME */
+  .progress-bar {
+    background: #2a2d35;
+    border-radius: 20px;
+    height: 8px;
+    margin: 12px 0;
+    overflow: hidden;
+    display: none;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #c9a84c, #e8c96a);
+    border-radius: 20px;
+    width: 0%;
+    transition: width 0.3s;
+  }
+  #progress-text { font-size: 12px; color: #888; text-align: center; margin-bottom: 8px; display: none; }
+
+  /* SONUÇ */
+  .result-section {
+    background: #1a1d24;
+    border: 1px solid #2a2d35;
+    border-radius: 12px;
+    padding: 20px;
+    display: none;
+  }
+  .result-section.show { display: block; }
+  .result-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #c9a84c;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .field-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 600px) { .field-grid { grid-template-columns: 1fr; } }
+
+  .field-group label {
+    display: block;
+    font-size: 11px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+  }
+  .field-group input {
+    width: 100%;
+    padding: 9px 12px;
+    background: #0f1117;
+    border: 1px solid #2a2d35;
+    border-radius: 6px;
+    color: #e0ddd5;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  .field-group input:focus {
+    outline: none;
+    border-color: #c9a84c;
+  }
+  .field-group.full { grid-column: 1 / -1; }
+
+  /* HAM METİN */
+  .raw-section {
+    background: #0f1117;
+    border: 1px solid #2a2d35;
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: #888;
+    line-height: 1.6;
+    max-height: 150px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    font-family: monospace;
+  }
+
+  .raw-toggle {
+    font-size: 12px;
+    color: #888;
+    cursor: pointer;
+    margin-top: 8px;
+    display: inline-block;
+  }
+  .raw-toggle:hover { color: #c9a84c; }
+
+  /* KOPYALA BAŞARI */
+  .copy-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #22c55e;
+    color: #fff;
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+    display: none;
+    z-index: 9999;
+  }
+
+  /* IP BİLGİSİ */
+  .ip-info {
+    background: #1a1d24;
+    border: 1px solid #c9a84c33;
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 20px;
+    font-size: 13px;
+  }
+  .ip-info strong { color: #c9a84c; }
+  .ip-box {
+    background: #0f1117;
+    border: 1px solid #2a2d35;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-family: monospace;
+    font-size: 15px;
+    color: #c9a84c;
+    margin-top: 8px;
+    letter-spacing: 1px;
+  }
+
+  select {
+    padding: 9px 12px;
+    background: #1a1d24;
+    border: 1px solid #2a2d35;
+    border-radius: 8px;
+    color: #e0ddd5;
+    font-size: 13px;
+    font-family: inherit;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>🪪 Kimlik / Pasaport Okuma</h1>
+    <span>WiFi üzerinden kamera ile belge okuma</span>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- IP BİLGİSİ -->
+  <div class="ip-info">
+    <strong>📱 Telefondan bağlanmak için:</strong><br>
+    Telefon ve bilgisayar aynı WiFi ağında olmalı. Telefon tarayıcısında şu adresi açın:
+    <div class="ip-box" id="ip-display">Adres yükleniyor...</div>
+    <div style="font-size:11px;color:#888;margin-top:6px;">⚠️ Dosyayı bir web sunucusundan açmanız gerekebilir. Aşağıdaki talimatları takip edin.</div>
+  </div>
+
+  <!-- MOD SEÇİCİ -->
+  <div class="mode-tabs">
+    <div class="mode-tab active" onclick="setMode('camera')" id="tab-camera">📷 Kamera ile Çek</div>
+    <div class="mode-tab" onclick="setMode('upload')" id="tab-upload">📁 Dosya Yükle</div>
+  </div>
+
+  <!-- KAMERA MODU -->
+  <div class="camera-section" id="mode-camera">
+    <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;flex-wrap:wrap;">
+      <label style="font-size:13px;color:#888;">Dil:</label>
+      <select id="ocr-lang">
+        <option value="tur">Türkçe</option>
+        <option value="eng">İngilizce</option>
+        <option value="tur+eng">Türkçe + İngilizce</option>
+      </select>
+      <label style="font-size:13px;color:#888;">Belge:</label>
+      <select id="doc-type">
+        <option value="kimlik">TC Kimlik</option>
+        <option value="pasaport">Pasaport</option>
+        <option value="ehliyet">Ehliyet</option>
+      </select>
+    </div>
+
+    <div id="video-container" style="display:none;">
+      <video id="camera-video" autoplay playsinline></video>
+      <div id="camera-overlay"></div>
+    </div>
+
+    <div id="camera-placeholder" style="text-align:center;padding:40px;color:#555;">
+      <div style="font-size:48px;margin-bottom:12px;">📷</div>
+      <p style="font-size:14px;">Kamerayı başlatmak için butona basın</p>
+    </div>
+
+    <p class="camera-hint" id="camera-hint" style="display:none;">Kimliği/pasaportu çerçeve içine yerleştirin ve fotoğraf çekin</p>
+
+    <div class="btn-row">
+      <button class="btn btn-gold" id="btn-start-cam" onclick="startCamera()">▶ Kamerayı Başlat</button>
+      <button class="btn btn-gold" id="btn-capture" onclick="capturePhoto()" style="display:none;">📸 Fotoğraf Çek</button>
+      <button class="btn btn-secondary" id="btn-stop-cam" onclick="stopCamera()" style="display:none;">⏹ Kapat</button>
+      <button class="btn btn-secondary" onclick="switchCamera()" id="btn-switch" style="display:none;">🔄 Kamera Değiştir</button>
+    </div>
+  </div>
+
+  <!-- DOSYA YÜKLEME MODU -->
+  <div class="camera-section" id="mode-upload" style="display:none;">
+    <img id="preview-img" alt="Önizleme">
+    <div class="upload-area" id="upload-area" onclick="document.getElementById('file-input').click()">
+      <div class="icon">📄</div>
+      <p>Kimlik veya pasaport fotoğrafını buraya sürükleyin</p>
+      <p><strong>veya tıklayarak seçin</strong></p>
+      <p style="margin-top:8px;font-size:12px;">JPG, PNG, WEBP desteklenir</p>
+    </div>
+    <input type="file" id="file-input" accept="image/*" style="display:none;" onchange="loadFile(this)">
+    <div class="btn-row" id="upload-btns" style="display:none;">
+      <button class="btn btn-gold" onclick="startOCR()">🔍 Oku</button>
+      <button class="btn btn-secondary" onclick="resetUpload()">✕ Temizle</button>
+    </div>
+  </div>
+
+  <!-- İLERLEME -->
+  <div id="progress-text">OCR işlemi başlatılıyor...</div>
+  <div class="progress-bar" id="progress-bar">
+    <div class="progress-fill" id="progress-fill"></div>
+  </div>
+
+  <!-- SONUÇ -->
+  <div class="result-section" id="result-section">
+    <div class="result-title">✅ Okunan Bilgiler</div>
+    <div class="field-grid">
+      <div class="field-group full">
+        <label>Ad Soyad</label>
+        <input type="text" id="res-name" placeholder="—">
+      </div>
+      <div class="field-group">
+        <label>TC No / Pasaport No</label>
+        <input type="text" id="res-id" placeholder="—">
+      </div>
+      <div class="field-group">
+        <label>Doğum Tarihi</label>
+        <input type="text" id="res-birth" placeholder="—">
+      </div>
+      <div class="field-group">
+        <label>Uyruk / Ülke</label>
+        <input type="text" id="res-nationality" placeholder="—">
+      </div>
+      <div class="field-group">
+        <label>Geçerlilik Tarihi</label>
+        <input type="text" id="res-expiry" placeholder="—">
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-green" onclick="copyAll()">📋 Tümünü Kopyala</button>
+      <button class="btn btn-secondary" onclick="clearResult()">🗑 Temizle</button>
+    </div>
+
+    <span class="raw-toggle" onclick="toggleRaw()">▼ Ham metni göster</span>
+    <div class="raw-section" id="raw-text" style="display:none;"></div>
+  </div>
+
+</div>
+
+<canvas id="capture-canvas" style="display:none;"></canvas>
+<div class="copy-toast" id="copy-toast">✓ Kopyalandı!</div>
+
+<script>
+let stream = null;
+let facingMode = 'environment';
+let capturedImageData = null;
+let currentMode = 'camera';
+
+// IP adresi göster
+fetch('https://api.ipify.org?format=json')
+  .then(r => r.json())
+  .then(d => {
+    document.getElementById('ip-display').textContent = 
+      window.location.href.replace('localhost', d.ip).replace('127.0.0.1', d.ip);
+  }).catch(() => {
+    document.getElementById('ip-display').textContent = 
+      'Bu dosyayı bir web sunucusunda barındırmanız gerekiyor. ' +
+      'Python ile: python -m http.server 8080';
+  });
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('tab-camera').classList.toggle('active', mode === 'camera');
+  document.getElementById('tab-upload').classList.toggle('active', mode === 'upload');
+  document.getElementById('mode-camera').style.display = mode === 'camera' ? '' : 'none';
+  document.getElementById('mode-upload').style.display = mode === 'upload' ? '' : 'none';
+  if (mode !== 'camera') stopCamera();
+}
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    const video = document.getElementById('camera-video');
+    video.srcObject = stream;
+    document.getElementById('video-container').style.display = '';
+    document.getElementById('camera-placeholder').style.display = 'none';
+    document.getElementById('camera-hint').style.display = '';
+    document.getElementById('btn-start-cam').style.display = 'none';
+    document.getElementById('btn-capture').style.display = '';
+    document.getElementById('btn-stop-cam').style.display = '';
+    document.getElementById('btn-switch').style.display = '';
+  } catch(e) {
+    alert('Kamera erişimi reddedildi veya kamera bulunamadı. Lütfen tarayıcı izinlerini kontrol edin.');
+  }
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  document.getElementById('video-container').style.display = 'none';
+  document.getElementById('camera-placeholder').style.display = '';
+  document.getElementById('camera-hint').style.display = 'none';
+  document.getElementById('btn-start-cam').style.display = '';
+  document.getElementById('btn-capture').style.display = 'none';
+  document.getElementById('btn-stop-cam').style.display = 'none';
+  document.getElementById('btn-switch').style.display = 'none';
+}
+
+async function switchCamera() {
+  facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  stopCamera();
+  await startCamera();
+}
+
+function capturePhoto() {
+  const video = document.getElementById('camera-video');
+  const canvas = document.getElementById('capture-canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  capturedImageData = canvas.toDataURL('image/jpeg', 0.95);
+  startOCR(capturedImageData);
+}
+
+function loadFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    capturedImageData = e.target.result;
+    const img = document.getElementById('preview-img');
+    img.src = capturedImageData;
+    img.style.display = 'block';
+    document.getElementById('upload-area').style.display = 'none';
+    document.getElementById('upload-btns').style.display = '';
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetUpload() {
+  capturedImageData = null;
+  document.getElementById('preview-img').style.display = 'none';
+  document.getElementById('upload-area').style.display = '';
+  document.getElementById('upload-btns').style.display = 'none';
+  document.getElementById('file-input').value = '';
+}
+
+async function startOCR(imageData) {
+  const data = imageData || capturedImageData;
+  if (!data) { alert('Önce fotoğraf çekin veya dosya yükleyin.'); return; }
+
+  const lang = document.getElementById('ocr-lang')?.value || 'tur';
+
+  document.getElementById('progress-bar').style.display = '';
+  document.getElementById('progress-text').style.display = '';
+  document.getElementById('result-section').classList.remove('show');
+
+  try {
+    const result = await Tesseract.recognize(data, lang, {
+      logger: m => {
+        if (m.status === 'recognizing text') {
+          const pct = Math.round(m.progress * 100);
+          document.getElementById('progress-fill').style.width = pct + '%';
+          document.getElementById('progress-text').textContent = `Okunuyor... %${pct}`;
+        }
+      }
+    });
+
+    document.getElementById('progress-bar').style.display = 'none';
+    document.getElementById('progress-text').style.display = 'none';
+
+    const text = result.data.text;
+    document.getElementById('raw-text').textContent = text;
+    parseDocument(text);
+    document.getElementById('result-section').classList.add('show');
+
+  } catch(e) {
+    document.getElementById('progress-bar').style.display = 'none';
+    document.getElementById('progress-text').style.display = 'none';
+    alert('OCR hatası: ' + e.message);
+  }
+}
+
+function parseDocument(text) {
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 2);
+  const docType = document.getElementById('doc-type')?.value || 'kimlik';
+
+  let name = '', idNo = '', birth = '', nationality = 'TÜRKİYE', expiry = '';
+
+  // TC Kimlik No (11 hane rakam)
+  const tcMatch = text.match(/\b[1-9]\d{10}\b/);
+  if (tcMatch) idNo = tcMatch[0];
+
+  // Pasaport No (harf+rakam kombinasyonu)
+  if (!idNo || docType === 'pasaport') {
+    const ppMatch = text.match(/\b[A-Z]{1,2}\d{7,8}\b/);
+    if (ppMatch) idNo = ppMatch[0];
+  }
+
+  // Doğum tarihi
+  const birthMatch = text.match(/\b(\d{2})[.\-\/](\d{2})[.\-\/](\d{2,4})\b/);
+  if (birthMatch) birth = birthMatch[0];
+
+  // MRZ satırı varsa (pasaport/kimlik alt bant)
+  const mrzLine = lines.find(l => /^[A-Z0-9<]{30,}$/.test(l.replace(/\s/g,'')));
+  if (mrzLine) {
+    const mrz = mrzLine.replace(/\s/g,'');
+    // MRZ'dan doğum tarihi
+    const mrzBirth = mrz.match(/(\d{6})[MF<]/);
+    if (mrzBirth && !birth) {
+      const bd = mrzBirth[1];
+      birth = `${bd.slice(4,6)}.${bd.slice(2,4)}.${bd.slice(0,2)}`;
+    }
+  }
+
+  // Ad soyad — büyük harfli satırları bul
+  const upperLines = lines.filter(l => /^[A-ZÇĞİÖŞÜ\s]{4,}$/.test(l) && l.length > 3);
+  if (upperLines.length > 0) name = upperLines.slice(0,2).join(' ').trim();
+
+  // Uyruk
+  if (text.includes('T.C.') || text.includes('TÜRKİYE') || text.includes('TURKEY')) nationality = 'TÜRKİYE';
+
+  document.getElementById('res-name').value = name;
+  document.getElementById('res-id').value = idNo;
+  document.getElementById('res-birth').value = birth;
+  document.getElementById('res-nationality').value = nationality;
+  document.getElementById('res-expiry').value = expiry;
+}
+
+function copyAll() {
+  const fields = {
+    'Ad Soyad': document.getElementById('res-name').value,
+    'TC / Pasaport No': document.getElementById('res-id').value,
+    'Doğum Tarihi': document.getElementById('res-birth').value,
+    'Uyruk': document.getElementById('res-nationality').value,
+    'Geçerlilik': document.getElementById('res-expiry').value,
+  };
+  const text = Object.entries(fields).filter(([k,v])=>v).map(([k,v])=>`${k}: ${v}`).join('\n');
+  navigator.clipboard.writeText(text).then(() => {
+    const toast = document.getElementById('copy-toast');
+    toast.style.display = 'block';
+    setTimeout(() => toast.style.display = 'none', 2000);
+  });
+}
+
+function clearResult() {
+  ['res-name','res-id','res-birth','res-nationality','res-expiry'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('raw-text').textContent = '';
+  document.getElementById('result-section').classList.remove('show');
+}
+
+function toggleRaw() {
+  const el = document.getElementById('raw-text');
+  const btn = document.querySelector('.raw-toggle');
+  if (el.style.display === 'none') {
+    el.style.display = 'block';
+    btn.textContent = '▲ Ham metni gizle';
+  } else {
+    el.style.display = 'none';
+    btn.textContent = '▼ Ham metni göster';
+  }
+}
+
+// Dosya sürükle bırak
+const uploadArea = document.getElementById('upload-area');
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.style.borderColor = '#c9a84c'; });
+uploadArea.addEventListener('dragleave', () => { uploadArea.style.borderColor = '#2a2d35'; });
+uploadArea.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadArea.style.borderColor = '#2a2d35';
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    document.getElementById('file-input').files = dt.files;
+    loadFile(document.getElementById('file-input'));
+  }
+});
+</script>
+</body>
+</html>
